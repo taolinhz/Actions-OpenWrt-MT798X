@@ -1,0 +1,68 @@
+
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	list ipaddr '127.0.0.1/8'
+
+config globals 'globals'
+	option dhcp_default_duid '00041753d16ab8b4449683e975a34962e7ce'
+	option ula_prefix 'fd81:4ae4:e487::/48'
+	option packet_steering '1'
+
+config device
+	option name 'br-lan'
+	option type 'bridge'
+	list ports 'lan1'
+	list ports 'lan2'
+	list ports 'lan3'
+	list ports 'lan4'
+	list ports 'lan5'
+	list ports 'lan6'
+
+config interface 'lan'
+	option device 'br-lan'
+	option proto 'static'
+	option ip6assign '60'
+	option ipaddr '192.168.0.1'
+	option netmask '255.255.255.0'
+
+config interface 'wan'
+	option device 'eth1'
+	option proto 'pppoe'
+	option username '057100115485'
+	option password '09303516'
+	option ipv6 'auto'
+	option norelease '1'
+	option multipath 'off'
+
+config interface 'wan6'
+	option device 'eth1'
+	option proto 'dhcpv6'
+
+config interface 'docker'
+	option device 'docker0'
+	option proto 'none'
+	option auto '0'
+
+config device
+	option type 'bridge'
+	option name 'docker0'
+
+config device
+	option type '8021q'
+	option ifname 'eth1'
+	option vid '43'
+	option name 'eth1.43'
+
+config interface 'iptv'
+	option proto 'dhcp'
+	option device 'eth1.43'
+	option hostname '69100499007034400000D071C4B02784'
+	option macaddr 'd0:71:c4:b0:27:84'
+	option sendopts '0x3c:00:00:1f:37:64:9f:39:e9:1c:28:08:8a:40:86:51:01:00:00:00:00:00:53:9e:f2:5a:d4:0a:d1:3e:2a:b7:12:0c:87:cb:f1:56:74:76:31:35:37:31:31:31:32:30:33:32:34:38:30:30:32:35:40:69:74:76'
+	option sendclientid 'auto'
+	option multipath 'off'
+	option defaultroute '1'
+	option peerdns '0'
+	option ip4table '50'
+	option metric '200'

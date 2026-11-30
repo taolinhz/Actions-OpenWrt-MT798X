@@ -1,0 +1,22 @@
+#!/bin/sh
+# IPTV 单播 RTSP 内网直达：允许 LAN 转发到 IPTV 专网 eth1.43 + 源地址伪装
+# 由 /etc/config/firewall 的 include(script) 在 fw4 重载后调用，幂等可重复执行
+
+# 目标段：直播 115.233.0.0/16、回放 220.191.0.0/16、直播CDN 122.229.6.0/24
+IPTV_SEG='{ 115.233.0.0/16, 220.191.0.0/16, 122.229.6.0/24 }'
+
+# 清理旧规则，保证幂等
+for h in $(nft -a list chain inet fw4 forward_lan 2>/dev/null | awk '/iptv-rtsp-fwd/{print $NF}'); do
+    nft delete rule inet fw4 forward_lan handle "$h" 2>/dev/null
+done
+for h in $(nft -a list chain inet fw4 srcnat 2>/dev/null | awk '/iptv-rtsp-nat/{print $NF}'); do
+    nft delete rule inet fw4 srcnat handle "$h" 2>/dev/null
+done
+
+# 1) 转发放行：LAN -> eth1.43 的 IPTV 段流量（否则被 forward_lan 的 handle_reject 直接 RST）
+nft insert rule inet fw4 forward_lan position 0 \
+    ip daddr $IPTV_SEG oifname "eth1.43" accept comment "iptv-rtsp-fwd" 2>/dev/null
+
+# 2) 源地址伪装：把内网源 IP 转成 eth1.43 的 IPTV IP，运营商才认
+nft add rule inet fw4 srcnat \
+    oifname "eth1.43" ip daddr $IPTV_SEG masquerade comment "iptv-rtsp-nat" 2>/dev/null

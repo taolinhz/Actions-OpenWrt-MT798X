@@ -1,0 +1,64 @@
+#!/bin/sh
+[ "$INTERFACE" = "iptv" ] || exit 0
+UNICAST="115.233.0.0/16"
+REDIRECT="220.191.0.0/16"
+LIVECDN="122.229.6.0/24"
+MCAST="233.0.0.0/8"
+case "$ACTION" in
+    ifdown)
+        ip route del "$UNICAST" 2>/dev/null
+        ip route del "$REDIRECT" 2>/dev/null
+        ip route del "$MCAST" 2>/dev/null
+        ip route del "$LIVECDN" 2>/dev/null
+        TBL=$(uci -q get network.iptv.ip4table)
+        [ -n "$TBL" ] && ip route del default table "$TBL" 2>/dev/null
+        exit 0
+        ;;
+    ifup|ifupdate) ;;
+    *) exit 0 ;;
+esac
+
+get_gw() {
+    local v
+    v=$(ifstatus iptv 2>/dev/null | jsonfilter -e '@.route[0].nexthop' 2>/dev/null)
+    [ -z "$v" ] && v=$(ubus call network.interface.iptv status 2>/dev/null | grep '"nexthop"' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | head -1)
+    printf '%s' "$v"
+}
+get_dev() {
+    local v
+    v=$(ifstatus iptv 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+    [ -z "$v" ] && v=$(ubus call network.interface.iptv status 2>/dev/null | grep '"l3_device"' | sed -n 's/.*: *"\([^"]*\)".*/\1/p' | head -1)
+    printf '%s' "$v"
+}
+
+GW=""; DEV=""
+i=0
+while [ $i -lt 15 ]; do
+    GW=$(get_gw); DEV=$(get_dev)
+    [ -n "$GW" ] && [ -n "$DEV" ] && break
+    i=$((i+1)); sleep 1
+done
+[ -n "$DEV" ] || DEV="eth1.43"
+[ -z "$GW" ] && { logger -t iptv-route "警告: 15秒内未取到网关，放弃"; exit 1; }
+
+IP=$(ip -4 addr show "$DEV" 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | head -1)
+ip link set "$DEV" allmulticast on 2>/dev/null
+TBL=$(uci -q get network.iptv.ip4table)
+
+if [ -n "$TBL" ]; then
+    ip route replace "$UNICAST"  via "$GW" dev "$DEV" table "$TBL"
+    ip route replace "$REDIRECT" via "$GW" dev "$DEV" table "$TBL"
+    ip route replace "$MCAST"    dev "$DEV" table "$TBL"
+    ip route replace "$LIVECDN"  via "$GW" dev "$DEV" table "$TBL"
+    ip route replace default via "$GW" dev "$DEV" table "$TBL" 2>/dev/null
+    if [ -n "$IP" ] && ! ip rule show 2>/dev/null | grep -q "from $IP lookup $TBL"; then
+        ip rule add from "$IP" lookup "$TBL"
+    fi
+fi
+ip route replace "$UNICAST"  via "$GW" dev "$DEV"
+ip route replace "$REDIRECT" via "$GW" dev "$DEV"
+ip route replace "$MCAST"    dev "$DEV"
+ip route replace "$LIVECDN"  via "$GW" dev "$DEV"
+ip route flush cache 2>/dev/null
+sysctl -qw "net.ipv4.conf.$DEV.rp_filter=0" 2>/dev/null
+logger -t iptv-route "up($DEV $IP): unicast+redirect via $GW table ${TBL:-main}"
